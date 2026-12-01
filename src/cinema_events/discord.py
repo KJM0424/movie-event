@@ -35,37 +35,53 @@ def send_events(
     events: list[Event],
     sleep: Callable[[float], None] = time.sleep,
 ) -> list[Event]:
-    """전송에 성공한 이벤트만 돌려준다."""
-    sent: list[Event] = []
+    """처리가 끝난 이벤트를 돌려준다. 다음 실행에 다시 보내야 하는 것은 빠진다.
+
+    디스코드가 내용을 거부한(400) 이벤트는 다시 보내도 같은 결과라서 처리된 것으로 친다.
+    """
+    handled: list[Event] = []
     for i in range(0, len(events), CHUNK_SIZE):
         if i:
             sleep(1)
         chunk = events[i : i + CHUNK_SIZE]
-        if _post(client, webhook_url, {"embeds": [build_embed(e) for e in chunk]}, sleep):
-            sent.extend(chunk)
-    return sent
+        result = _post(client, webhook_url, {"embeds": [build_embed(e) for e in chunk]}, sleep)
+        if result == REJECTED and len(chunk) > 1:
+            # 묶음 안의 한 건 때문에 나머지까지 막히지 않도록 1건씩 다시 보낸다
+            for event in chunk:
+                sleep(1)
+                single = _post(client, webhook_url, {"embeds": [build_embed(event)]}, sleep)
+                if single == REJECTED:
+                    print(f"디스코드가 거부해 건너뜀: {event.chain} {event.event_id} {event.title}", file=sys.stderr)
+                if single != FAILED:
+                    handled.append(event)
+        elif result != FAILED:
+            handled.extend(chunk)
+    return handled
 
 
 def send_warning(client: httpx.Client, webhook_url: str, text: str) -> bool:
-    return _post(client, webhook_url, {"content": text}, time.sleep)
+    return _post(client, webhook_url, {"content": text}, time.sleep) == OK
 
 
-def _post(client: httpx.Client, webhook_url: str, payload: dict, sleep: Callable[[float], None]) -> bool:
+OK, REJECTED, FAILED = "ok", "rejected", "failed"
+
+
+def _post(client: httpx.Client, webhook_url: str, payload: dict, sleep: Callable[[float], None]) -> str:
     for attempt in range(2):
         try:
             response = client.post(webhook_url, json=payload)
         except httpx.HTTPError as e:
             # 예외 메시지에 웹훅 주소가 들어갈 수 있어 종류만 남긴다
             print(f"디스코드 전송 실패: {type(e).__name__}", file=sys.stderr)
-            return False
+            return FAILED
         if response.is_success:
-            return True
+            return OK
         if response.status_code == 429 and attempt == 0:
             sleep(_retry_after(response))
             continue
         print(f"디스코드 전송 실패: HTTP {response.status_code}", file=sys.stderr)
-        return False
-    return False
+        return REJECTED if response.status_code == 400 else FAILED
+    return FAILED
 
 
 def _retry_after(response: httpx.Response) -> float:

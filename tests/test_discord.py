@@ -99,3 +99,24 @@ def test_no_events_makes_no_request(make_client):
     client, requests = make_client(responses())
     assert send_events(client, URL, [], sleep=lambda s: None) == []
     assert requests == []
+
+
+def test_rejected_chunk_falls_back_to_one_by_one(make_client):
+    # 3건 묶음이 400 → 1건씩 재전송, 그중 "1" 만 다시 400
+    def handler(request):
+        embeds = json.loads(request.content)["embeds"]
+        if len(embeds) > 1 or embeds[0]["url"].endswith("bad"):
+            return httpx.Response(400)
+        return httpx.Response(204)
+
+    events = [replace(E, event_id="0"), replace(E, event_id="1", url="https://x/bad"), replace(E, event_id="2")]
+    client, requests = make_client(handler)
+    handled = send_events(client, URL, events, sleep=lambda s: None)
+    assert len(requests) == 4
+    # 거부된 이벤트도 돌려줘서 기록되게 한다(계속 재시도해도 같은 결과라서)
+    assert [e.event_id for e in handled] == ["0", "1", "2"]
+
+
+def test_webhook_gone_is_not_recorded(make_client):
+    client, _ = make_client(lambda r: httpx.Response(404))
+    assert send_events(client, URL, many(3), sleep=lambda s: None) == []

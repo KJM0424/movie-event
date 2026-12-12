@@ -240,7 +240,7 @@
   },
   "megabox": {
     "initialized": true,
-    "failures": 1,
+    "failures": 2,
     "seen": [
       "11983",
       "12005",

@@ -240,7 +240,7 @@
   },
   "megabox": {
     "initialized": true,
-    "failures": 29,
+    "failures": 30,
     "seen": [
       "11983",
       "12005",
@@ -449,7 +449,7 @@
   },
   "lotte": {
     "initialized": true,
-    "failures": 21,
+    "failures": 22,
     "seen": [
       "101010014726037",
       "101010014726038",
